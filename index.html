@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Soitin</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
+</head>
+<body>
+<script>
+'use strict';
+/* Upotettava videosoitin. Osoitteen lopussa #v=VIDEO&alku=SEKUNNIT tai #lista=SOITTOLISTA. Ei tallenna mitään. */
+(() => {
+  if (parent === window) return;
+  const p = new URLSearchParams(location.hash.slice(1)), v = p.get('v'), lista = p.get('lista'), alku = parseInt(p.get('alku'), 10) || 0;
+  const kerro = o => parent.postMessage({ koppi: 1, ...o }, '*');
+  if (!/^[\w-]{11}$/.test(v || '') && !/^UU[\w-]{22,24}$/.test(lista || '')) return;
+  const f = document.createElement('iframe');
+  f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+  f.allow = 'autoplay; encrypted-media'; f.referrerPolicy = 'strict-origin-when-cross-origin';
+  f.src = 'https://www.youtube.com/embed/' + (v || 'videoseries') + '?' + new URLSearchParams({ enablejsapi: 1, origin: location.origin, rel: 0, playsinline: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, ...(v ? { autoplay: 1, start: alku } : { list: lista }) });
+  document.body.append(f);
+  window.onYouTubeIframeAPIReady = () => {
+    const s = new YT.Player(f, { events: {
+      onReady() {
+        if (v) s.playVideo();
+        setInterval(() => kerro({ aika: s.getCurrentTime() || 0, kesto: s.getDuration() || 0, tila: s.getPlayerState(), video: s.getVideoData()?.video_id || '', lista: lista ? s.getPlaylist() || [] : [] }), 150);
+      },
+      onStateChange: e => { if (e.data === 0) kerro({ loppui: 1 }); },
+      onError: e => kerro({ virhe: e.data })
+    } });
+    addEventListener('message', e => {
+      if (e.source !== parent || !e.data?.koppi) return;
+      const { kasky, arvo } = e.data;
+      if (kasky === 'toista') s.playVideo(); else if (kasky === 'tauko') s.pauseVideo(); else if (kasky === 'siirry' && Number.isFinite(arvo)) s.seekTo(arvo, true);
+    });
+  };
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => kerro({ virhe: -1 }); document.head.append(s);
+})();
+</script>
+</body>
+</html>
