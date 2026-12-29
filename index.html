@@ -10,11 +10,34 @@
 <body>
 <script>
 'use strict';
-/* Upotettava videosoitin. Osoitteen lopussa #v=VIDEO&alku=SEKUNNIT tai #lista=SOITTOLISTA. Ei tallenna mitään. */
+/* Upotettava videosoitin. Osoitteen lopussa #v=VIDEO&alku=SEKUNNIT, #lista=SOITTOLISTA tai #haku (kanavahaku). Ei tallenna mitään. */
+const AVAIN = 'AIzaSyCGSCZb9SXcY0grNjh52JiaMoI0gvKxUjU'; /* rajattu tähän osoitteeseen ja YouTube-hakuun */
 (() => {
   if (parent === window) return;
   const p = new URLSearchParams(location.hash.slice(1)), v = p.get('v'), lista = p.get('lista'), alku = parseInt(p.get('alku'), 10) || 0;
   const kerro = o => parent.postMessage({ koppi: 1, ...o }, '*');
+  if (location.hash === '#haku') {
+    const api = async (mita, p) => {
+      const r = await fetch('https://www.googleapis.com/youtube/v3/' + mita + '?' + new URLSearchParams({ part: 'snippet', key: AVAIN, ...p }));
+      if (r.ok) return (await r.json()).items || [];
+      const syy = (await r.json().catch(() => ({}))).error?.errors?.[0]?.reason || ''; throw Error(/quota|rateLimit/i.test(syy) || r.status === 429 ? 'kiintio' : 'virhe');
+    };
+    const kanavat = async p => (await api('channels', { part: 'snippet,statistics', ...p })).map(k => ({ id: k.id, nimi: k.snippet.title, kuva: k.snippet.thumbnails?.default?.url || '', kuvaus: (k.snippet.description || '').slice(0, 140), tilaajia: k.statistics?.hiddenSubscriberCount ? null : +k.statistics?.subscriberCount }));
+    const hae = async q => {
+      const id = q.match(/UC[\w-]{22}(?![\w-])/)?.[0], video = q.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})(?![\w-])/)?.[1], kahva = q.match(/(?:^|youtube\.com\/)(@[^\s/?#&]+)/)?.[1];
+      if (id) return kanavat({ id });
+      if (video) { const x = await api('videos', { id: video }); return x.length ? kanavat({ id: x[0].snippet.channelId }) : []; }
+      if (kahva) { let k = kahva; try { k = decodeURIComponent(kahva); } catch {} return kanavat({ forHandle: k }); }
+      const idt = (await api('search', { type: 'channel', maxResults: 8, q, regionCode: 'FI', relevanceLanguage: 'fi' })).map(x => x.id.channelId);
+      if (!idt.length) return []; const k = await kanavat({ id: idt.join() }); return idt.map(i => k.find(x => x.id === i)).filter(Boolean);
+    };
+    addEventListener('message', async e => {
+      /* Vain sovelluksen tiedostosta (alkuperä null) tai omalta koneelta. */
+      if (e.source !== parent || !(e.origin === 'null' || /^http:\/\/localhost(:\d+)?$/.test(e.origin)) || e.data?.kasky !== 'hae' || typeof e.data.arvo !== 'string') return;
+      try { kerro({ haku: await hae(e.data.arvo.trim().slice(0, 200)) }); } catch (x) { kerro({ hakuvirhe: x.message === 'kiintio' ? 'kiintio' : 'virhe' }); }
+    });
+    return kerro({ valmis: 1 });
+  }
   if (!/^[\w-]{11}$/.test(v || '') && !/^UU[\w-]{22,24}$/.test(lista || '')) return;
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
